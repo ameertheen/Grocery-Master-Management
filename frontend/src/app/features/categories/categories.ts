@@ -1,246 +1,608 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { ApiErrorBody } from '../../core/models/api-error';
-import { ApiClient } from '../../core/services/api-client';
 import { PageHeader } from '../../shared/components/page-header';
-
-export const SAMPLE_CATEGORIES = [
-  'Grains & Rice',
-  'Pulses & Dals',
-  'Spices & Masalas',
-  'Oils & Ghee',
-  'Dairy Products',
-  'Vegetables',
-  'Fruits',
-  'Snacks',
-  'Personal Care',
-  'Cleaning Supplies',
-];
-
-interface Category {
-  id: number;
-  name: string;
-  active: boolean;
-}
-
-interface CategoryPage {
-  data: Category[];
-  meta: { totalElements: number };
-}
-
-interface BulkResult {
-  data: {
-    created: Category[];
-    skipped: { name: string; reason: string }[];
-  };
-}
+import { Category, CategoryService } from './category.service';
 
 @Component({
   selector: 'app-categories',
   imports: [PageHeader, FormsModule],
   template: `
     <app-page-header
-      title="Categories"
-      subtitle="Add one category, or paste several names and save them together."
+      title="Category Management"
+      subtitle="Add one category or paste several names, then rename and activate them."
     />
 
     @if (notice()) {
       <div class="alert alert-success" role="status">{{ notice() }}</div>
     }
-    @if (errorMessage()) {
-      <div class="alert alert-danger" role="alert">{{ errorMessage() }}</div>
-    }
 
-    <div class="row g-4">
-      <div class="col-lg-5">
-        <form class="card" (ngSubmit)="addOne()">
-          <div class="card-body">
-            <h2 class="h5">Add one category</h2>
-            <label class="form-label" for="category-name">Category name</label>
-            <input
-              id="category-name"
-              name="categoryName"
-              class="form-control"
-              maxlength="80"
-              [(ngModel)]="singleName"
-              [disabled]="saving()"
-            />
-            <button class="btn btn-primary mt-3" type="submit" [disabled]="saving()">Add category</button>
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex flex-wrap gap-3 justify-content-between align-items-end mb-3">
+          <form class="d-flex flex-wrap gap-2 align-items-end" (ngSubmit)="search()">
+            <div>
+              <label class="form-label" for="category-search">Search</label>
+              <input
+                id="category-search"
+                name="categorySearch"
+                class="form-control"
+                maxlength="80"
+                [(ngModel)]="query"
+                [disabled]="loading()"
+              />
+            </div>
+            <div>
+              <label class="form-label" for="category-status">Status</label>
+              <select
+                id="category-status"
+                name="categoryStatus"
+                class="form-select"
+                [(ngModel)]="status"
+                (ngModelChange)="statusChanged()"
+                [disabled]="loading()"
+              >
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+                <option value="all">All</option>
+              </select>
+            </div>
+            <button class="btn btn-outline-secondary" type="submit" [disabled]="loading()">Search</button>
+            <button
+              id="clear-search"
+              class="btn btn-outline-secondary"
+              type="button"
+              (click)="clearSearch()"
+              [disabled]="loading() || !query.trim()"
+            >
+              Clear
+            </button>
+          </form>
+          <div class="d-flex flex-wrap gap-2">
+            <button id="add-many" class="btn btn-outline-primary" type="button" (click)="openBulk()">
+              Add many
+            </button>
+            <button id="add-category" class="btn btn-primary" type="button" (click)="openCreate()">
+              Add Category
+            </button>
           </div>
-        </form>
+        </div>
 
-        <form class="card mt-4" (ngSubmit)="addMany()">
-          <div class="card-body">
-            <h2 class="h5">Add many categories</h2>
-            <p class="text-secondary">One name per line. Blank lines are ignored. A name that already exists is skipped.</p>
-            <label class="form-label" for="category-bulk">Category names</label>
-            <textarea
-              id="category-bulk"
-              name="categoryBulk"
-              class="form-control"
-              rows="12"
-              [(ngModel)]="bulkText"
-              [disabled]="saving()"
-            ></textarea>
-            <div class="d-flex flex-wrap gap-2 mt-3">
-              <button class="btn btn-outline-secondary" type="button" (click)="fillSample()" [disabled]="saving()">
-                Fill sample list
+        @if (loading()) {
+          <p class="text-secondary mb-0" role="status">Loading categories…</p>
+        } @else if (listError()) {
+          <div class="alert alert-danger mb-0" role="alert">{{ listError() }}</div>
+        } @else if (categories().length === 0) {
+          <p class="text-secondary mb-0">No categories found.</p>
+          <p class="text-secondary mb-0">{{ totalLabel() }}</p>
+        } @else {
+          <div class="table-responsive">
+            <table class="table align-middle mb-0">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (category of categories(); track category.id) {
+                  <tr>
+                    <td>{{ category.name }}</td>
+                    <td>
+                      @if (category.active) {
+                        <span class="badge text-bg-success">Active</span>
+                      } @else {
+                        <span class="badge text-bg-secondary">Inactive</span>
+                      }
+                    </td>
+                    <td class="text-end">
+                      <div class="d-inline-flex flex-wrap gap-2 justify-content-end">
+                        <button
+                          class="btn btn-sm btn-outline-secondary"
+                          type="button"
+                          (click)="openEdit(category)"
+                          [disabled]="saving()"
+                        >
+                          Edit
+                        </button>
+                        @if (category.active) {
+                          <button
+                            class="btn btn-sm btn-outline-danger"
+                            type="button"
+                            [attr.id]="'deactivate-' + category.id"
+                            (click)="requestDeactivate(category)"
+                            [disabled]="saving()"
+                          >
+                            Deactivate
+                          </button>
+                        } @else {
+                          <button
+                            class="btn btn-sm btn-outline-primary"
+                            type="button"
+                            [attr.id]="'activate-' + category.id"
+                            (click)="activate(category)"
+                            [disabled]="saving()"
+                          >
+                            Activate
+                          </button>
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+            <p class="mb-0 text-secondary">{{ totalLabel() }}</p>
+            <div class="btn-group" role="group" aria-label="Pagination">
+              <button
+                class="btn btn-outline-secondary"
+                type="button"
+                (click)="previousPage()"
+                [disabled]="page() === 0 || loading()"
+              >
+                Previous
               </button>
-              <button class="btn btn-primary" type="submit" [disabled]="saving()">Save categories</button>
+              <button class="btn btn-outline-secondary" type="button" disabled>
+                Page {{ page() + 1 }} of {{ totalPages() }}
+              </button>
+              <button
+                class="btn btn-outline-secondary"
+                type="button"
+                (click)="nextPage()"
+                [disabled]="page() + 1 >= totalPages() || loading()"
+              >
+                Next
+              </button>
             </div>
           </div>
-        </form>
+        }
       </div>
+    </div>
 
-      <div class="col-lg-7">
-        <div class="card">
-          <div class="card-body">
-            <h2 class="h5">Saved categories</h2>
-            @if (loading()) {
-              <p class="text-secondary mb-0">Loading categories…</p>
-            } @else if (categories().length === 0) {
-              <p class="text-secondary mb-0">No categories yet.</p>
-            } @else {
-              <table class="table mb-0">
-                <thead>
-                  <tr>
-                    <th scope="col">Name</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (category of categories(); track category.id) {
-                    <tr>
-                      <td>{{ category.name }}</td>
-                      <td>{{ category.active ? 'Active' : 'Inactive' }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-              @if (truncated()) {
-                <p class="text-secondary mt-3 mb-0">Showing the first 100 categories.</p>
+    @if (editor()) {
+      <div class="modal-backdrop fade show"></div>
+      <div
+        class="modal fade show d-block"
+        tabindex="-1"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="category-editor-title"
+      >
+        <div class="modal-dialog">
+          <form class="modal-content" (ngSubmit)="save()">
+            <div class="modal-header">
+              <h2 id="category-editor-title" class="modal-title h5">
+                {{ editor() === 'create' ? 'Add category' : 'Rename category' }}
+              </h2>
+              <button class="btn-close" type="button" aria-label="Close" (click)="closeEditor()" [disabled]="saving()"></button>
+            </div>
+            <div class="modal-body">
+              @if (formError()) {
+                <div class="alert alert-danger" role="alert">{{ formError() }}</div>
               }
-            }
+              <label class="form-label" for="category-name">Category name</label>
+              <input
+                id="category-name"
+                name="categoryName"
+                class="form-control"
+                maxlength="80"
+                [(ngModel)]="draftName"
+                [disabled]="saving()"
+              />
+              <div class="form-text">Required. Maximum 80 characters.</div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-outline-secondary" type="button" (click)="closeEditor()" [disabled]="saving()">
+                Cancel
+              </button>
+              <button id="save-category" class="btn btn-primary" type="submit" [disabled]="saving()">
+                {{ saving() ? 'Saving…' : 'Save' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    }
+
+    @if (bulkOpen()) {
+      <div class="modal-backdrop fade show"></div>
+      <div
+        class="modal fade show d-block"
+        tabindex="-1"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bulk-title"
+      >
+        <div class="modal-dialog">
+          <form class="modal-content" (ngSubmit)="saveBulk()">
+            <div class="modal-header">
+              <h2 id="bulk-title" class="modal-title h5">Add many categories</h2>
+              <button class="btn-close" type="button" aria-label="Close" (click)="closeBulk()" [disabled]="saving()"></button>
+            </div>
+            <div class="modal-body">
+              @if (formError()) {
+                <div class="alert alert-danger" role="alert">{{ formError() }}</div>
+              }
+              <label class="form-label" for="category-bulk">Category names</label>
+              <textarea
+                id="category-bulk"
+                name="categoryBulk"
+                class="form-control"
+                rows="8"
+                [(ngModel)]="bulkText"
+                [disabled]="saving()"
+              ></textarea>
+              <div class="form-text">One name per line. Blank lines are ignored. A name that already exists is skipped.</div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-outline-secondary" type="button" (click)="closeBulk()" [disabled]="saving()">
+                Cancel
+              </button>
+              <button id="save-bulk" class="btn btn-primary" type="submit" [disabled]="saving()">
+                {{ saving() ? 'Saving…' : 'Save categories' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    }
+
+    @if (pendingDeactivation(); as category) {
+      <div class="modal-backdrop fade show"></div>
+      <div
+        class="modal fade show d-block"
+        tabindex="-1"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deactivate-title"
+      >
+        <div class="modal-dialog">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 id="deactivate-title" class="modal-title h5">Deactivate {{ category.name }}?</h2>
+              <button class="btn-close" type="button" aria-label="Close" (click)="cancelDeactivate()" [disabled]="saving()"></button>
+            </div>
+            <div class="modal-body">
+              @if (actionError()) {
+                <div class="alert alert-danger" role="alert">{{ actionError() }}</div>
+              }
+              <p class="mb-0">
+                The category stays saved and is hidden from the active list. Deactivate or move its grocery items first
+                if any are still active.
+              </p>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-outline-secondary" type="button" (click)="cancelDeactivate()" [disabled]="saving()">
+                Cancel
+              </button>
+              <button
+                id="confirm-deactivate"
+                class="btn btn-danger"
+                type="button"
+                (click)="confirmDeactivate()"
+                [disabled]="saving()"
+              >
+                {{ saving() ? 'Saving…' : 'Deactivate' }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    }
   `,
 })
 export class Categories implements OnInit {
-  private readonly api = inject(ApiClient);
+  private readonly categoriesApi = inject(CategoryService);
+  private readonly destroyRef = inject(DestroyRef);
+  private listRequest = 0;
 
   readonly categories = signal<Category[]>([]);
   readonly loading = signal(true);
   readonly saving = signal(false);
+  readonly listError = signal('');
+  readonly formError = signal('');
+  readonly actionError = signal('');
+  readonly page = signal(0);
+  readonly totalElements = signal(0);
+  readonly totalPages = signal(0);
   readonly notice = signal('');
-  readonly errorMessage = signal('');
-  readonly truncated = signal(false);
+  readonly editor = signal<'create' | 'edit' | null>(null);
+  readonly bulkOpen = signal(false);
+  readonly pendingDeactivation = signal<Category | null>(null);
 
-  singleName = '';
+  query = '';
+  status: 'true' | 'false' | 'all' = 'true';
+  draftName = '';
   bulkText = '';
+  private editingId: number | null = null;
 
   ngOnInit(): void {
     this.load();
   }
 
-  fillSample(): void {
-    this.bulkText = SAMPLE_CATEGORIES.join('\n');
+  search(): void {
+    this.page.set(0);
+    this.load();
   }
 
-  addOne(): void {
-    const name = this.singleName.trim();
-    if (!name) {
-      this.notice.set('');
-      this.errorMessage.set('Enter a category name.');
+  clearSearch(): void {
+    if (!this.query.trim()) {
       return;
     }
-    this.saving.set(true);
-    this.notice.set('');
-    this.errorMessage.set('');
-    this.api.post<{ data: Category }>('/categories', { name }).subscribe({
-      next: (response) => {
-        this.singleName = '';
-        this.notice.set(`Added ${response.data.name}.`);
-        this.load();
-      },
-      error: (error: unknown) => {
-        this.saving.set(false);
-        this.errorMessage.set(this.readError(error));
-      },
-    });
+    this.query = '';
+    this.page.set(0);
+    this.load();
   }
 
-  addMany(): void {
+  statusChanged(): void {
+    this.page.set(0);
+    this.load();
+  }
+
+  previousPage(): void {
+    if (this.page() === 0) {
+      return;
+    }
+    this.page.update((current) => current - 1);
+    this.load();
+  }
+
+  nextPage(): void {
+    if (this.page() + 1 >= this.totalPages()) {
+      return;
+    }
+    this.page.update((current) => current + 1);
+    this.load();
+  }
+
+  openCreate(): void {
+    this.editor.set('create');
+    this.editingId = null;
+    this.draftName = '';
+    this.formError.set('');
+  }
+
+  openBulk(): void {
+    this.bulkOpen.set(true);
+    this.bulkText = '';
+    this.formError.set('');
+  }
+
+  closeBulk(): void {
+    if (this.saving()) {
+      return;
+    }
+    this.bulkOpen.set(false);
+    this.formError.set('');
+  }
+
+  saveBulk(): void {
     const names = this.bulkText
       .split(/\r?\n/)
-      .map((line) => line.trim())
+      .map((line) => line.trim().replace(/\s+/g, ' '))
       .filter((line) => line.length > 0);
     if (names.length === 0) {
-      this.notice.set('');
-      this.errorMessage.set('Enter at least one category name.');
+      this.formError.set('Enter at least one category name.');
+      return;
+    }
+    if (names.length > 100) {
+      this.formError.set('Enter at most 100 category names.');
+      return;
+    }
+    const tooLong = names.findIndex((name) => [...name].length > 80);
+    if (tooLong >= 0) {
+      this.formError.set(`Line ${tooLong + 1} must be at most 80 characters.`);
+      return;
+    }
+    if (this.saving()) {
       return;
     }
     this.saving.set(true);
-    this.notice.set('');
-    this.errorMessage.set('');
-    this.api.post<BulkResult>('/categories/bulk', { names }).subscribe({
-      next: (response) => {
-        this.bulkText = '';
-        this.notice.set(this.bulkNotice(response));
-        this.load();
-      },
-      error: (error: unknown) => {
-        this.saving.set(false);
-        this.errorMessage.set(this.readError(error));
-      },
-    });
-  }
-
-  private load(): void {
-    this.loading.set(true);
-    this.api
-      .get<CategoryPage>('/categories', {
-        active: 'all',
-        size: '100',
-        sort: 'name',
-        direction: 'asc',
-      })
+    this.formError.set('');
+    this.categoriesApi
+      .createMany(names)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (page) => {
-          this.categories.set(page.data);
-          this.truncated.set(page.meta.totalElements > page.data.length);
-          this.loading.set(false);
+        next: (response) => {
           this.saving.set(false);
+          this.bulkOpen.set(false);
+          this.bulkText = '';
+          this.notice.set(this.bulkNotice(response.data.created.length, response.data.skipped));
+          this.load();
         },
         error: (error: unknown) => {
-          this.loading.set(false);
           this.saving.set(false);
-          this.errorMessage.set(this.readError(error));
+          this.formError.set(this.readError(error));
         },
       });
   }
 
-  private bulkNotice(response: BulkResult): string {
-    const created = response.data.created.length;
-    const skipped = response.data.skipped.length;
+  openEdit(category: Category): void {
+    this.editor.set('edit');
+    this.editingId = category.id;
+    this.draftName = category.name;
+    this.formError.set('');
+    this.categoriesApi
+      .get(category.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          if (this.editingId === category.id) {
+            this.draftName = response.data.name;
+          }
+        },
+        error: (error: unknown) => {
+          if (this.editingId === category.id) {
+            this.formError.set(this.readError(error));
+          }
+        },
+      });
+  }
+
+  closeEditor(): void {
+    if (this.saving()) {
+      return;
+    }
+    this.editor.set(null);
+    this.editingId = null;
+    this.formError.set('');
+  }
+
+  save(): void {
+    const name = this.draftName.trim().replace(/\s+/g, ' ');
+    if (!name) {
+      this.formError.set('Category name is required.');
+      return;
+    }
+    if ([...name].length > 80) {
+      this.formError.set('Category name must be at most 80 characters.');
+      return;
+    }
+    if (this.saving()) {
+      return;
+    }
+    this.saving.set(true);
+    this.formError.set('');
+    const request =
+      this.editor() === 'edit' && this.editingId !== null
+        ? this.categoriesApi.update(this.editingId, name)
+        : this.categoriesApi.create(name);
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.editor.set(null);
+        this.editingId = null;
+        this.draftName = '';
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.formError.set(this.readError(error));
+      },
+    });
+  }
+
+  requestDeactivate(category: Category): void {
+    this.pendingDeactivation.set(category);
+    this.actionError.set('');
+  }
+
+  cancelDeactivate(): void {
+    if (this.saving()) {
+      return;
+    }
+    this.pendingDeactivation.set(null);
+    this.actionError.set('');
+  }
+
+  confirmDeactivate(): void {
+    const category = this.pendingDeactivation();
+    if (!category || this.saving()) {
+      return;
+    }
+    this.saving.set(true);
+    this.actionError.set('');
+    this.categoriesApi
+      .deactivate(category.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.pendingDeactivation.set(null);
+          this.load();
+        },
+        error: (error: unknown) => {
+          this.saving.set(false);
+          this.actionError.set(this.readError(error));
+        },
+      });
+  }
+
+  activate(category: Category): void {
+    if (this.saving()) {
+      return;
+    }
+    this.saving.set(true);
+    this.categoriesApi
+      .activate(category.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.load();
+        },
+        error: (error: unknown) => {
+          this.saving.set(false);
+          this.listError.set(this.readError(error));
+        },
+      });
+  }
+
+  totalLabel(): string {
+    const total = this.totalElements();
+    return total === 1 ? '1 category' : `${total} categories`;
+  }
+
+  private load(): void {
+    const requestId = ++this.listRequest;
+    this.loading.set(true);
+    this.listError.set('');
+    this.categoriesApi
+      .list({ q: this.query, active: this.status, page: this.page() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          if (requestId !== this.listRequest) {
+            return;
+          }
+          this.categories.set(page.data);
+          this.totalElements.set(page.meta.totalElements);
+          this.totalPages.set(page.meta.totalPages);
+          this.loading.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.listRequest) {
+            return;
+          }
+          this.categories.set([]);
+          this.totalElements.set(0);
+          this.totalPages.set(0);
+          this.loading.set(false);
+          this.listError.set(this.readError(error));
+        },
+      });
+  }
+
+  private bulkNotice(created: number, skipped: { name: string }[]): string {
     if (created === 0) {
       return 'No new categories. Those names are already saved.';
     }
     const added = created === 1 ? 'Added 1 category.' : `Added ${created} categories.`;
-    if (skipped === 0) {
+    if (skipped.length === 0) {
       return added;
     }
-    const names = response.data.skipped.map((item) => item.name).join(', ');
-    return `${added} Skipped ${skipped} already saved: ${names}.`;
+    const names = skipped.map((item) => item.name).join(', ');
+    const skippedLabel = skipped.length === 1 ? '1 already saved' : `${skipped.length} already saved`;
+    return `${added} Skipped ${skippedLabel}: ${names}.`;
   }
 
   private readError(error: unknown): string {
     if (error instanceof HttpErrorResponse) {
       const body = error.error as ApiErrorBody | undefined;
-      const fields = body?.error?.fields?.map((field) => field.message).join(' ');
+      const code = body?.error?.code;
+      if (code === 'CATEGORY_IN_USE') {
+        return body?.error?.message || 'Active grocery items still use this category. Move or deactivate those items first.';
+      }
+      if (code === 'DUPLICATE_NAME') {
+        return body?.error?.message || 'A category with this name already exists.';
+      }
+      const fields = body?.error?.fields?.map((field) => field.message).filter(Boolean).join(' ');
       return fields || body?.error?.message || 'The request could not be completed.';
     }
     return 'The request could not be completed.';
