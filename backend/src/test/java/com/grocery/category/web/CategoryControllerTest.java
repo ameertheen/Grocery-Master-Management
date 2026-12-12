@@ -22,16 +22,21 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.grocery.category.application.ActivateCategory;
+import com.grocery.category.application.BulkCreateCategories;
 import com.grocery.category.application.CreateCategory;
 import com.grocery.category.application.DeactivateCategory;
 import com.grocery.category.application.GetCategory;
 import com.grocery.category.application.ListCategories;
 import com.grocery.category.application.UpdateCategory;
+import com.grocery.category.domain.BulkCategoryCreate;
 import com.grocery.category.domain.Category;
 import com.grocery.category.domain.CategoryNotFoundException;
 import com.grocery.category.domain.CategoryPage;
 import com.grocery.category.domain.CategoryQuery;
 import com.grocery.category.domain.DuplicateCategoryNameException;
+import com.grocery.category.domain.InvalidCategoryNamesException;
+import com.grocery.category.domain.InvalidCategoryNamesException.Violation;
+import com.grocery.category.domain.SkippedCategoryName;
 import com.grocery.exception.CorrelationIdFilter;
 import com.grocery.exception.GlobalExceptionHandler;
 
@@ -46,6 +51,9 @@ class CategoryControllerTest {
 
     @MockitoBean
     private CreateCategory createCategory;
+
+    @MockitoBean
+    private BulkCreateCategories bulkCreateCategories;
 
     @MockitoBean
     private ListCategories listCategories;
@@ -74,6 +82,35 @@ class CategoryControllerTest {
                 .andExpect(jsonPath("$.data.name").value("Grains"))
                 .andExpect(jsonPath("$.data.active").value(true))
                 .andExpect(jsonPath("$.data.createdAt").value("2026-04-01T09:00:00Z"));
+    }
+
+    @Test
+    void createsCategoriesInBulkAndReportsSkippedNames() throws Exception {
+        when(bulkCreateCategories.execute(List.of("Grains & Rice", "Pulses & Dals")))
+                .thenReturn(new BulkCategoryCreate(
+                        List.of(category(1L, "Grains & Rice", true)),
+                        List.of(new SkippedCategoryName("Pulses & Dals", "DUPLICATE_NAME"))));
+
+        mockMvc.perform(post("/api/v1/categories/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"names\":[\"Grains & Rice\",\"Pulses & Dals\"]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.created[0].name").value("Grains & Rice"))
+                .andExpect(jsonPath("$.data.skipped[0].name").value("Pulses & Dals"))
+                .andExpect(jsonPath("$.data.skipped[0].reason").value("DUPLICATE_NAME"));
+    }
+
+    @Test
+    void rejectsAnInvalidBulkName() throws Exception {
+        when(bulkCreateCategories.execute(any())).thenThrow(new InvalidCategoryNamesException(
+                List.of(new Violation("names[1]", "must be at most 80 characters"))));
+
+        mockMvc.perform(post("/api/v1/categories/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"names\":[\"Vegetables\",\"too-long\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.fields[0].field").value("names[1]"));
     }
 
     @Test

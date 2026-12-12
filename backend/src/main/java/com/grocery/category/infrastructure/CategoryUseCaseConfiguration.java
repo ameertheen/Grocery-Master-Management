@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.grocery.category.application.ActivateCategory;
+import com.grocery.category.application.BulkCreateCategories;
 import com.grocery.category.application.CreateCategory;
 import com.grocery.category.application.DeactivateCategory;
 import com.grocery.category.application.GetCategory;
@@ -23,6 +24,11 @@ public class CategoryUseCaseConfiguration {
     @Bean
     CreateCategory createCategory(CategoryApplicationService categories) {
         return categories::create;
+    }
+
+    @Bean
+    BulkCreateCategories bulkCreateCategories(CategoryApplicationService categories) {
+        return categories::createBulk;
     }
 
     @Bean

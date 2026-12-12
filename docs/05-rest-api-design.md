@@ -115,6 +115,21 @@ Creates a category.
 
 Validation: `name` required, trimmed length 1–80. 201 returns the category. 409 `DUPLICATE_NAME`.
 
+### `POST /api/v1/categories/bulk`
+
+Creates many categories in one transaction. Blank lines are ignored. The same name repeated in the request, or a name that already exists, is skipped and does not fail the batch. An invalid name fails the whole request and inserts nothing.
+
+```json
+{
+  "names": [
+    "Grains & Rice",
+    "Pulses & Dals"
+  ]
+}
+```
+
+Validation: `names` is required and contains 1–100 entries. Each non-blank entry uses the single-category name rules. 201 when at least one category is created. 200 when every name was skipped. The body is `{ "created": [ category ], "skipped": [ { "name": "Grains & Rice", "reason": "DUPLICATE_NAME" } ] }` inside `data`. 400 `VALIDATION_FAILED` when a name is blank-only after filtering or longer than 80 characters. `fields[].field` is `names[index]`.
+
 ### `GET /api/v1/categories/{categoryId}`
 
 200 returns the category.

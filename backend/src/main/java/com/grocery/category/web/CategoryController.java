@@ -14,11 +14,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.grocery.category.application.ActivateCategory;
+import com.grocery.category.application.BulkCreateCategories;
 import com.grocery.category.application.CreateCategory;
 import com.grocery.category.application.DeactivateCategory;
 import com.grocery.category.application.GetCategory;
 import com.grocery.category.application.ListCategories;
 import com.grocery.category.application.UpdateCategory;
+import com.grocery.category.domain.BulkCategoryCreate;
 import com.grocery.category.domain.CategoryPage;
 import com.grocery.response.ApiPage;
 import com.grocery.response.ApiResponse;
@@ -30,6 +32,7 @@ import jakarta.validation.Valid;
 public class CategoryController {
 
     private final CreateCategory createCategory;
+    private final BulkCreateCategories bulkCreateCategories;
     private final ListCategories listCategories;
     private final GetCategory getCategory;
     private final UpdateCategory updateCategory;
@@ -37,12 +40,14 @@ public class CategoryController {
     private final ActivateCategory activateCategory;
 
     public CategoryController(CreateCategory createCategory,
+                              BulkCreateCategories bulkCreateCategories,
                               ListCategories listCategories,
                               GetCategory getCategory,
                               UpdateCategory updateCategory,
                               DeactivateCategory deactivateCategory,
                               ActivateCategory activateCategory) {
         this.createCategory = createCategory;
+        this.bulkCreateCategories = bulkCreateCategories;
         this.listCategories = listCategories;
         this.getCategory = getCategory;
         this.updateCategory = updateCategory;
@@ -54,6 +59,19 @@ public class CategoryController {
     public ResponseEntity<ApiResponse<CategoryResponse>> create(@Valid @RequestBody CategoryWriteRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(CategoryResponse.from(createCategory.execute(request.name()))));
+    }
+
+    @PostMapping("/bulk")
+    public ResponseEntity<ApiResponse<BulkCategoryResponse>> createBulk(
+            @Valid @RequestBody BulkCreateCategoriesRequest request) {
+        BulkCategoryCreate result = bulkCreateCategories.execute(request.names());
+        BulkCategoryResponse body = new BulkCategoryResponse(
+                result.created().stream().map(CategoryResponse::from).toList(),
+                result.skipped().stream()
+                        .map(skipped -> new SkippedCategoryResponse(skipped.name(), skipped.reason()))
+                        .toList());
+        HttpStatus status = result.created().isEmpty() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(new ApiResponse<>(body));
     }
 
     @GetMapping

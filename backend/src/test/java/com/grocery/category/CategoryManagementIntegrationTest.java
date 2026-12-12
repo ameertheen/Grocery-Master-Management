@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -34,9 +35,14 @@ class CategoryManagementIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private String bulkNameKeyPrefix;
+
     @AfterEach
     void deleteRowsCreatedByThisTest() {
         jdbcTemplate.update("DELETE FROM grocery_categories WHERE name_key LIKE 'itest %'");
+        if (bulkNameKeyPrefix != null) {
+            jdbcTemplate.update("DELETE FROM grocery_categories WHERE name_key LIKE ?", bulkNameKeyPrefix + "%");
+        }
     }
 
     @Test
@@ -102,5 +108,39 @@ class CategoryManagementIntegrationTest {
         mockMvc.perform(post("/api/v1/categories/" + id + "/activate"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.active").value(true));
+    }
+
+    @Test
+    void bulkCreateInsertsTheSampleListAndSkipsASecondPaste() throws Exception {
+        bulkNameKeyPrefix = "bulktest " + System.nanoTime() + " ";
+        String names = java.util.List.of(
+                        "Grains & Rice",
+                        "Pulses & Dals",
+                        "Spices & Masalas",
+                        "Oils & Ghee",
+                        "Dairy Products",
+                        "Vegetables",
+                        "Fruits",
+                        "Snacks",
+                        "Personal Care",
+                        "Cleaning Supplies")
+                .stream()
+                .map(name -> "\"" + bulkNameKeyPrefix + name + "\"")
+                .collect(Collectors.joining(","));
+        String body = "{\"names\":[" + names + "]}";
+
+        mockMvc.perform(post("/api/v1/categories/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.created.length()").value(10))
+                .andExpect(jsonPath("$.data.skipped").isEmpty());
+
+        mockMvc.perform(post("/api/v1/categories/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").isEmpty())
+                .andExpect(jsonPath("$.data.skipped.length()").value(10));
     }
 }

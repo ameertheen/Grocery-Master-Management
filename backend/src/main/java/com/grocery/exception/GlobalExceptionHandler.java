@@ -21,6 +21,7 @@ import com.grocery.category.domain.CategoryInUseException;
 import com.grocery.category.domain.CategoryNotFoundException;
 import com.grocery.category.domain.DuplicateCategoryNameException;
 import com.grocery.category.domain.InvalidCategoryNameException;
+import com.grocery.category.domain.InvalidCategoryNamesException;
 import com.grocery.response.ApiErrorResponse;
 import com.grocery.response.ApiErrorResponse.ApiError;
 import com.grocery.response.ApiErrorResponse.FieldViolation;
@@ -75,6 +76,15 @@ public class GlobalExceptionHandler {
                                                                       HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request,
                 List.of(new FieldViolation("name", exception.getMessage())));
+    }
+
+    @ExceptionHandler(InvalidCategoryNamesException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidCategoryNames(InvalidCategoryNamesException exception,
+                                                                       HttpServletRequest request) {
+        List<FieldViolation> fields = exception.violations().stream()
+                .map(violation -> new FieldViolation(violation.field(), violation.message()))
+                .toList();
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request, fields);
     }
 
     @ExceptionHandler(RequestValidationException.class)

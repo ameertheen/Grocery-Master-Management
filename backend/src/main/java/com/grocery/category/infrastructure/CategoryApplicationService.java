@@ -1,17 +1,20 @@
 package com.grocery.category.infrastructure;
 
 import java.time.Clock;
+import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.grocery.category.application.ActivateCategoryUseCase;
 import com.grocery.category.application.ActiveGroceryItemLookup;
+import com.grocery.category.application.BulkCreateCategoriesUseCase;
 import com.grocery.category.application.CreateCategoryUseCase;
 import com.grocery.category.application.DeactivateCategoryUseCase;
 import com.grocery.category.application.GetCategoryUseCase;
 import com.grocery.category.application.ListCategoriesUseCase;
 import com.grocery.category.application.UpdateCategoryUseCase;
+import com.grocery.category.domain.BulkCategoryCreate;
 import com.grocery.category.domain.Category;
 import com.grocery.category.domain.CategoryPage;
 import com.grocery.category.domain.CategoryQuery;
@@ -36,6 +39,11 @@ public class CategoryApplicationService {
     @Transactional
     public Category create(String rawName) {
         return new CreateCategoryUseCase(categories, clock).execute(rawName);
+    }
+
+    @Transactional
+    public BulkCategoryCreate createBulk(List<String> rawNames) {
+        return new BulkCreateCategoriesUseCase(categories, clock).execute(rawNames);
     }
 
     @Transactional
