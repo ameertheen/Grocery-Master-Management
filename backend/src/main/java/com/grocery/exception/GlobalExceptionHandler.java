@@ -14,8 +14,14 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.grocery.category.domain.CategoryInUseException;
+import com.grocery.category.domain.CategoryNotFoundException;
+import com.grocery.category.domain.DuplicateCategoryNameException;
+import com.grocery.category.domain.InvalidCategoryNameException;
+import com.grocery.category.domain.InvalidCategoryNamesException;
 import com.grocery.response.ApiErrorResponse;
 import com.grocery.response.ApiErrorResponse.ApiError;
 import com.grocery.response.ApiErrorResponse.FieldViolation;
@@ -44,6 +50,54 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleNotFound(NoResourceFoundException exception, HttpServletRequest request) {
         return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "The requested resource does not exist.", request, null);
+    }
+
+    @ExceptionHandler(CategoryNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleCategoryNotFound(CategoryNotFoundException exception,
+                                                                   HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "The requested resource does not exist.", request, null);
+    }
+
+    @ExceptionHandler(DuplicateCategoryNameException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateName(DuplicateCategoryNameException exception,
+                                                                HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "DUPLICATE_NAME", "A category with this name already exists.", request, null);
+    }
+
+    @ExceptionHandler(CategoryInUseException.class)
+    public ResponseEntity<ApiErrorResponse> handleCategoryInUse(CategoryInUseException exception,
+                                                                HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "CATEGORY_IN_USE",
+                "Active grocery items still use this category.", request, null);
+    }
+
+    @ExceptionHandler(InvalidCategoryNameException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidCategoryName(InvalidCategoryNameException exception,
+                                                                      HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request,
+                List.of(new FieldViolation("name", exception.getMessage())));
+    }
+
+    @ExceptionHandler(InvalidCategoryNamesException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidCategoryNames(InvalidCategoryNamesException exception,
+                                                                       HttpServletRequest request) {
+        List<FieldViolation> fields = exception.violations().stream()
+                .map(violation -> new FieldViolation(violation.field(), violation.message()))
+                .toList();
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request, fields);
+    }
+
+    @ExceptionHandler(RequestValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleRequestValidation(RequestValidationException exception,
+                                                                    HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request, exception.fields());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException exception,
+                                                               HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request,
+                List.of(new FieldViolation(exception.getName(), "must be a valid value")));
     }
 
     @ExceptionHandler(Exception.class)

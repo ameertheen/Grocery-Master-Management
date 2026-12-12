@@ -1,5 +1,5 @@
 /**
- * Grocery categories. No types in Phase 1.
- * Later phases keep domain rules free of Spring and JPA, with repository ports implemented in infrastructure.
+ * Grocery categories. Domain and application stay free of Spring and JPA.
+ * Infrastructure implements the repository port. Web adapts HTTP.
  */
 package com.grocery.category;
