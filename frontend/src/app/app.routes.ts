@@ -9,7 +9,7 @@ export const routes: Routes = [
   {
     path: 'categories',
     loadComponent: () => import('./features/categories/categories').then((m) => m.Categories),
-    title: 'Categories',
+    title: 'Category Management',
   },
   {
     path: 'grocery',
