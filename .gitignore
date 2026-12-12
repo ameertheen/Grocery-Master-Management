@@ -1,0 +1,21 @@
+# Build
+backend/target/
+frontend/dist/
+frontend/.angular/
+frontend/node_modules/
+frontend/coverage/
+
+# Secrets
+.env
+*.env
+!.env.example
+
+# IDE and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

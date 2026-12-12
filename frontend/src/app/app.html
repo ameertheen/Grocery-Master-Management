@@ -1,0 +1,45 @@
+<div class="app-shell">
+  <header class="navbar navbar-dark bg-dark px-3">
+    <button
+      class="btn btn-outline-light d-lg-none"
+      type="button"
+      data-bs-toggle="offcanvas"
+      data-bs-target="#app-nav"
+      aria-controls="app-nav"
+    >
+      Menu
+    </button>
+    <span class="navbar-brand mb-0 h1 ms-2">Smart Grocery Planner</span>
+  </header>
+
+  <div class="app-body">
+    <nav class="offcanvas-lg offcanvas-start app-nav" tabindex="-1" id="app-nav" aria-label="Primary">
+      <div class="offcanvas-header">
+        <h2 class="offcanvas-title h5">Navigate</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#app-nav" aria-label="Close"></button>
+      </div>
+      <div class="offcanvas-body p-0">
+        <ul class="nav nav-pills flex-column p-3 gap-1">
+          @for (link of links; track link.path) {
+            <li class="nav-item">
+              <a
+                class="nav-link"
+                [routerLink]="link.path"
+                routerLinkActive="active"
+                [routerLinkActiveOptions]="{ exact: link.path === '/' }"
+                data-bs-dismiss="offcanvas"
+                data-bs-target="#app-nav"
+              >
+                {{ link.label }}
+              </a>
+            </li>
+          }
+        </ul>
+      </div>
+    </nav>
+
+    <main class="app-content p-3 p-lg-4">
+      <router-outlet />
+    </main>
+  </div>
+</div>
