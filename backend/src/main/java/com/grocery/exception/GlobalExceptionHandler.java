@@ -22,6 +22,10 @@ import com.grocery.category.domain.CategoryNotFoundException;
 import com.grocery.category.domain.DuplicateCategoryNameException;
 import com.grocery.category.domain.InvalidCategoryNameException;
 import com.grocery.category.domain.InvalidCategoryNamesException;
+import com.grocery.grocery.domain.DuplicateGroceryItemNameException;
+import com.grocery.grocery.domain.GroceryItemNotFoundException;
+import com.grocery.grocery.domain.GroceryRuleViolationException;
+import com.grocery.grocery.domain.InvalidGroceryItemException;
 import com.grocery.response.ApiErrorResponse;
 import com.grocery.response.ApiErrorResponse.ApiError;
 import com.grocery.response.ApiErrorResponse.FieldViolation;
@@ -85,6 +89,32 @@ public class GlobalExceptionHandler {
                 .map(violation -> new FieldViolation(violation.field(), violation.message()))
                 .toList();
         return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request, fields);
+    }
+
+    @ExceptionHandler(GroceryItemNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleGroceryItemNotFound(GroceryItemNotFoundException exception,
+                                                                      HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "The requested resource does not exist.", request, null);
+    }
+
+    @ExceptionHandler(DuplicateGroceryItemNameException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateGroceryItem(DuplicateGroceryItemNameException exception,
+                                                                       HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "DUPLICATE_NAME",
+                "A grocery item with this name already exists in the category.", request, null);
+    }
+
+    @ExceptionHandler(GroceryRuleViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleGroceryRule(GroceryRuleViolationException exception,
+                                                              HttpServletRequest request) {
+        return error(HttpStatus.UNPROCESSABLE_CONTENT, "RULE_VIOLATION", exception.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(InvalidGroceryItemException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidGroceryItem(InvalidGroceryItemException exception,
+                                                                     HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.", request,
+                List.of(new FieldViolation(exception.field(), exception.getMessage())));
     }
 
     @ExceptionHandler(RequestValidationException.class)
